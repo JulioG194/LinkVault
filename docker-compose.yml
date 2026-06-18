@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: linkvault-postgres
+    restart: unless-stopped
+    ports:
+      - "54329:5432"
+    environment:
+      POSTGRES_USER: linkvault
+      POSTGRES_PASSWORD: linkvault
+      POSTGRES_DB: linkvault
+    volumes:
+      - linkvault_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linkvault -d linkvault"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  linkvault_pg_data:
