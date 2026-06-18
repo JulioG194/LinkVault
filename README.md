@@ -111,6 +111,7 @@ Postgres runs on host port **54329** (see `docker-compose.yml`).
 |---------|-------------|
 | `pnpm dev` | Dev server (Turbopack) |
 | `pnpm build` | Production build |
+| `pnpm typecheck` | TypeScript check (`tsc --noEmit`) |
 | `pnpm test` | Unit tests (Vitest) |
 | `pnpm test:watch` | Vitest watch mode |
 | `pnpm test:e2e` | Playwright e2e tests |
@@ -140,28 +141,71 @@ pnpm test:e2e
 
 Playwright starts the dev server on port `3001` by default (sets `AUTH_URL` to match). It reuses an existing local server when not in CI.
 
+Playwright starts the dev server on port `3001` by default (sets `AUTH_URL` to match). It reuses an existing local server when not in CI.
+
+## CI
+
+GitHub Actions runs on every push to `main` and on pull requests (`.github/workflows/ci.yml`):
+
+| Job | Steps |
+|-----|-------|
+| **quality** | `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| **e2e** | Postgres 16 service → migrate → seed → `pnpm test:e2e` |
+
+Failed e2e runs upload a Playwright report artifact for debugging.
+
 ## Deploy to Vercel
 
-1. **Create a Vercel project** linked to this repo.
-2. **Provision Postgres** (Neon via Vercel Marketplace is a good fit). Set `DATABASE_URL` in Vercel env vars.
-3. **Set required env vars:**
-   - `AUTH_SECRET` — production random secret
-   - `AUTH_URL` — `https://your-domain.com`
-   - `DATABASE_URL` — production connection string
-4. **Run migrations** against production before first deploy:
-   ```bash
-   DATABASE_URL="postgres://..." pnpm db:migrate
-   ```
-5. **Optional — GitHub OAuth:**
-   - Create a GitHub OAuth app with callback `https://your-domain.com/api/auth/callback/github`
-   - Set `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET` in Vercel
-6. **Deploy.** Vercel runs `pnpm build` by default.
+### 1. Link the repo
+
+1. Import the GitHub repo in [Vercel](https://vercel.com/new).
+2. Vercel detects Next.js and `pnpm` from `pnpm-lock.yaml` / `vercel.json`.
+3. **Do not deploy yet** — set env vars first.
+
+### 2. Provision Postgres
+
+Use [Neon](https://neon.tech) via the Vercel Marketplace (or any hosted Postgres).
+
+- Add `DATABASE_URL` in Vercel → **Settings → Environment Variables**.
+- Use the **pooled** connection string for serverless (Neon pooler URL, not the direct host).
+
+### 3. Required environment variables
+
+| Variable | Production value |
+|----------|------------------|
+| `DATABASE_URL` | Pooled Postgres URL |
+| `AUTH_SECRET` | `openssl rand -base64 32` |
+| `AUTH_URL` | `https://your-domain.vercel.app` (exact production URL) |
+
+Optional: `AUTH_GITHUB_ID` + `AUTH_GITHUB_SECRET` for GitHub OAuth (callback: `https://your-domain/api/auth/callback/github`).
+
+### 4. Run migrations (before first deploy)
+
+Migrations are **not** run during `pnpm build` — apply them once against production:
+
+```bash
+DATABASE_URL="postgres://..." pnpm db:migrate
+```
+
+Optional demo data for a live portfolio demo:
+
+```bash
+DATABASE_URL="postgres://..." pnpm db:seed
+```
+
+### 5. Deploy
+
+Push to `main`. Vercel builds with `pnpm build` and promotes the deployment.
+
+- Preview deployments are created for pull requests automatically.
+- `AUTH_URL` on preview branches should match the preview URL if you test auth there, or restrict auth testing to production.
 
 ### Vercel notes
 
-- Use a **pooled** connection string for serverless (Neon pooler URL).
-- `AUTH_URL` must match your production domain exactly.
-- Public collection pages benefit from Vercel's CDN; cache tags invalidate on mutation via `revalidateTag`.
+- `vercel.json` pins `pnpm install` / `pnpm build` explicitly.
+- `AUTH_URL` must match the deployment URL exactly (including `https://`).
+- Public collection pages use `unstable_cache` + `revalidateTag`; cache invalidates on mutation.
+- For interview demos, seed the production DB once and share `/c/reading-list`.
 
 ## Project structure
 
